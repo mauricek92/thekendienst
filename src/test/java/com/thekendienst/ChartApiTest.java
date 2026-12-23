@@ -55,10 +55,10 @@ class ChartApiTest {
         SalesSession s1 = sessionRepository.save(new SalesSession(u1, BigDecimal.ZERO));
         saleLineRepository.save(new SaleLine(s1, p1, 2));
         s1.close();
-        sessionRepository.save(s1);
+        sessionRepository.saveAndFlush(s1);
         SalesSession s2 = sessionRepository.save(new SalesSession(u1, BigDecimal.ZERO));
         s2.close();
-        sessionRepository.save(s2);
+        sessionRepository.saveAndFlush(s2);
 
         // u2: one still-open session with 3 × p2 (counts as sold, but not as finished session)
         SalesSession s3 = sessionRepository.save(new SalesSession(u2, BigDecimal.ZERO));

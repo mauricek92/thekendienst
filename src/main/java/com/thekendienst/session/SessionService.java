@@ -69,7 +69,7 @@ public class SessionService {
                 .ifPresent(open -> {
                     throw new OpenSessionException(toSummary(open));
                 });
-        return toSummary(sessionRepository.save(new SalesSession(user, startCash)));
+        return toSummary(sessionRepository.saveAndFlush(new SalesSession(user, startCash)));
     }
 
     /** Admin lookup: all sessions, optionally filtered to a single day, newest first. */

@@ -1,6 +1,7 @@
 package com.thekendienst.session;
 
 import java.math.BigDecimal;
+import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -40,7 +41,30 @@ public class SessionController {
 
     @PostMapping("/sessions")
     public SessionService.SessionSummary startSession(@RequestBody StartSessionRequest request) {
-        return sessionService.startSession(request.userId(), request.startCash());
+        try {
+            return sessionService.startSession(request.userId(), request.startCash());
+        } catch (RuntimeException error) {
+            if (!isSingleOpenSessionConstraintViolation(error)) {
+                throw error;
+            }
+            SessionService.SessionSummary open = sessionService.getOpenSession();
+            if (open == null) {
+                throw error;
+            }
+            throw new OpenSessionException(open);
+        }
+    }
+
+    private boolean isSingleOpenSessionConstraintViolation(Throwable error) {
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            if (current instanceof SQLException sqlException
+                    && "23505".equals(sqlException.getSQLState())
+                    && sqlException.getMessage() != null
+                    && sqlException.getMessage().contains("sales_session_one_open_idx")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @GetMapping("/sessions/open")
