@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,7 +18,10 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.thekendienst.admin.AdminAuth;
+import com.thekendienst.admin.AdminTokenService;
 import com.thekendienst.user.AppUser;
 import com.thekendienst.user.AppUserRepository;
 import com.thekendienst.user.BootstrapAdminSeeder;
@@ -34,6 +38,22 @@ class AdminApiTest {
     private AppUserRepository userRepository;
     @Autowired
     private com.thekendienst.session.SalesSessionRepository sessionRepository;
+    @Autowired
+    private ObjectMapper objectMapper;
+    @Autowired
+    private AdminTokenService tokenService;
+
+    private String token;
+
+    @BeforeEach
+    void clearTokensBeforeTest() {
+        tokenService.clear();
+    }
+
+    @AfterEach
+    void clearTokensAfterTest() {
+        tokenService.clear();
+    }
 
     /** Tests share the dev database: close any committed open sessions inside the test transaction. */
     @BeforeEach
@@ -46,18 +66,28 @@ class AdminApiTest {
                 });
     }
 
-    private String token() {
-        return AdminAuth.TOKEN;
+    private String token() throws Exception {
+        if (token == null) {
+            String body = mvc.perform(post("/api/admin/unlock")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"password\":\"jobadmin\"}"))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            token = objectMapper.readTree(body).get("token").asText();
+        }
+        return token;
     }
 
     @Test
     void unlockAcceptsAnyAdminPasswordAndRejectsWrongOnes() throws Exception {
         // bootstrap admin
-        mvc.perform(post("/api/admin/unlock")
+        String body = mvc.perform(post("/api/admin/unlock")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"password\":\"jobadmin\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.token").value(token()));
+                .andExpect(jsonPath("$.token").isNotEmpty())
+                .andReturn().getResponse().getContentAsString();
+        token = objectMapper.readTree(body).get("token").asText();
 
         mvc.perform(post("/api/admin/unlock")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -76,6 +106,21 @@ class AdminApiTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"password\":\"a\"}"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void directoryIsPublicAndContainsOnlyAdmins() throws Exception {
+        String body = mvc.perform(get("/api/admin/directory"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode directory = new ObjectMapper().readTree(body);
+
+        assertThat(directory.isArray()).isTrue();
+        assertThat(directory.size()).isGreaterThan(0);
+        for (JsonNode user : directory) {
+            assertThat(user.get("role").asText()).isEqualTo("ADMIN");
+            assertThat(user.has("password")).isFalse();
+        }
     }
 
     @Test

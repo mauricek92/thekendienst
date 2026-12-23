@@ -6,8 +6,10 @@ export default function AdminPage() {
   const [unlocked, setUnlocked] = useState(false)
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
+  const [logoutError, setLogoutError] = useState('')
   const [products, setProducts] = useState([])
   const [users, setUsers] = useState([])
+  const [adminDirectory, setAdminDirectory] = useState([])
   const [newProduct, setNewProduct] = useState({ name: '', price: '' })
   const [newUser, setNewUser] = useState({ name: '', role: 'USER', password: '' })
   const admins = users.filter(u => u.role === 'ADMIN')
@@ -15,14 +17,21 @@ export default function AdminPage() {
   const [sessionDate, setSessionDate] = useState('')
   const [selectedSession, setSelectedSession] = useState(null)
 
+  async function loadAdminDirectory() {
+    const r = await api('/api/admin/directory')
+    setAdminDirectory(r.data || [])
+  }
+
   async function loadData() {
     const [p, u] = await Promise.all([api('/api/products'), api('/api/admin/users')])
     setProducts(p.data || [])
     setUsers(u.data || [])
+    await loadAdminDirectory()
   }
 
   useEffect(() => {
     ;(async () => {
+      await loadAdminDirectory()
       if (!sessionStorage.getItem('adminToken')) return
       const check = await api('/api/admin/users')
       if (check.status === 200) {
@@ -55,6 +64,34 @@ export default function AdminPage() {
       loadData()
     } else {
       setError('Falsches Passwort')
+    }
+  }
+
+  function clearProtectedState() {
+    sessionStorage.removeItem('adminToken')
+    setUnlocked(false)
+    setProducts([])
+    setUsers([])
+    setSessions([])
+    setSelectedSession(null)
+    setSessionDate('')
+    setPassword('')
+    setNewProduct({ name: '', price: '' })
+    setNewUser({ name: '', role: 'USER', password: '' })
+    setLogoutError('')
+  }
+
+  async function logout() {
+    setLogoutError('')
+    try {
+      const r = await api('/api/admin/logout', { method: 'POST' })
+      if (r.status === 200 || r.status === 401) {
+        clearProtectedState()
+      } else {
+        setLogoutError('Abmelden fehlgeschlagen (' + r.status + ')')
+      }
+    } catch {
+      setLogoutError('Abmelden fehlgeschlagen: Netzwerkfehler')
     }
   }
 
@@ -101,6 +138,15 @@ export default function AdminPage() {
 
   return (
     <>
+      <section id="adminDirectory">
+        <h2>Admin-Kontakte</h2>
+        <ul>
+          {adminDirectory.map(a => (
+            <li key={a.id}>{a.name}</li>
+          ))}
+        </ul>
+      </section>
+
       <section id="unlock" hidden={unlocked}>
         <h2>Entsperren</h2>
         <input id="password" type="password" placeholder="Admin-Passwort" value={password} onChange={e => setPassword(e.target.value)} />
@@ -109,6 +155,8 @@ export default function AdminPage() {
       </section>
 
       <div id="adminArea" hidden={!unlocked}>
+        <button id="adminLogout" onClick={logout}>Abmelden</button>
+        <p id="logoutError" className="error">{logoutError}</p>
         <section>
           <h2>Produkte</h2>
           <input id="newProductName" placeholder="Name" value={newProduct.name} onChange={e => setNewProduct({ ...newProduct, name: e.target.value })} />

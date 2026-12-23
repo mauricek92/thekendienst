@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
@@ -41,25 +42,42 @@ public class AdminController {
 
     private final AppUserRepository userRepository;
     private final SalesSessionRepository sessionRepository;
+    private final AdminTokenService tokenService;
 
-    public AdminController(AppUserRepository userRepository, SalesSessionRepository sessionRepository) {
+    public AdminController(AppUserRepository userRepository, SalesSessionRepository sessionRepository,
+            AdminTokenService tokenService) {
         this.userRepository = userRepository;
         this.sessionRepository = sessionRepository;
+        this.tokenService = tokenService;
     }
 
     /** Single password field: any admin user's password unlocks the admin page. */
     @PostMapping("/unlock")
     public UnlockResponse unlock(@RequestBody UnlockRequest request) {
-        if (request.password() != null
-                && userRepository.findByRoleAndPassword(Role.ADMIN, request.password()).isPresent()) {
-            return new UnlockResponse(AdminAuth.TOKEN);
+        AppUser admin = request.password() == null ? null
+                : userRepository.findByRoleAndPassword(Role.ADMIN, request.password()).orElse(null);
+        if (admin != null) {
+            return new UnlockResponse(tokenService.issue());
         }
         throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid admin password");
+    }
+
+    @PostMapping("/logout")
+    public void logout(@RequestHeader(AdminAuth.HEADER) String token) {
+        tokenService.revoke(token);
     }
 
     @GetMapping("/users")
     public List<UserResponse> users() {
         return userRepository.findAll(Sort.by("name")).stream().map(this::toResponse).toList();
+    }
+
+    @GetMapping("/directory")
+    public List<UserResponse> directory() {
+        return userRepository.findAll(Sort.by("name")).stream()
+                .filter(user -> user.getRole() == Role.ADMIN)
+                .map(this::toResponse)
+                .toList();
     }
 
     @PostMapping("/users")

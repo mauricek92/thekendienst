@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.thekendienst.admin.AdminAuth;
+import com.thekendienst.admin.AdminTokenService;
 import com.thekendienst.session.SaleLine;
 import com.thekendienst.session.SaleLineRepository;
 import com.thekendienst.session.SalesSession;
@@ -49,6 +51,32 @@ class SessionApiTest {
     private com.thekendienst.session.SalesSessionRepository sessionRepository;
     @Autowired
     private SaleLineRepository saleLineRepository;
+    @Autowired
+    private AdminTokenService tokenService;
+
+    private String token;
+
+    @BeforeEach
+    void clearTokensBeforeTest() {
+        tokenService.clear();
+    }
+
+    @AfterEach
+    void clearTokensAfterTest() {
+        tokenService.clear();
+    }
+
+    private String token() throws Exception {
+        if (token == null) {
+            String body = mvc.perform(post("/api/admin/unlock")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"password\":\"jobadmin\"}"))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            token = objectMapper.readTree(body).get("token").asText();
+        }
+        return token;
+    }
 
     /** Tests share the dev database: close any committed open sessions inside the test transaction. */
     @BeforeEach
@@ -215,7 +243,7 @@ class SessionApiTest {
                 .andExpect(status().isUnauthorized());
 
         MvcResult result = mvc.perform(get("/api/admin/sessions")
-                .header(AdminAuth.HEADER, AdminAuth.TOKEN)
+                .header(AdminAuth.HEADER, token())
                 .param("date", LocalDate.now().toString()))
                 .andExpect(status().isOk())
                 .andReturn();
@@ -232,7 +260,7 @@ class SessionApiTest {
         assertThat(entry.get("net").decimalValue()).isEqualByComparingTo("6.00");
 
         mvc.perform(get("/api/admin/sessions")
-                .header(AdminAuth.HEADER, AdminAuth.TOKEN)
+                .header(AdminAuth.HEADER, token())
                 .param("date", "2000-01-01"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isEmpty());
